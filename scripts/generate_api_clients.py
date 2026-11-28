@@ -5,9 +5,10 @@ generate_api_clients.py
 Generates typed API clients from OpenAPI specs using openapi-generator-cli.
 Supports multiple generator targets: dart-dio, typescript-axios, javascript, etc.
 
-Reads specs from ../api-specs/*_openapi.json (parent project; falls back to the
-grandparent when the parent has no api-specs/ directory). Additional specs
-can be added with the repeatable --extra-spec SPEC option.
+Reads specs from api-specs/*_openapi.json in the parent project by default, or
+from the repeatable --spec-dir DIR option (which replaces the default lookup;
+every given directory must exist). Relative --spec-dir and --output-dir paths
+resolve against the current working directory.
 Generates into generated/{language}/{domain}/ (gitignored, never committed),
 or into {language}/{domain}/ under --output-dir DIR when given. Existing output
 directories for the generated domains are replaced on each run.
@@ -15,16 +16,18 @@ dart-dio packages are generated with pubName={domain}_api so multiple domains
 can coexist as path dependencies.
 
 Usage:
-    python3 generate_api_clients.py                     # all generators, all specs
-    python3 generate_api_clients.py -g typescript-axios # specific generator
-    python3 generate_api_clients.py -g dart-dio -s gsm  # specific generator + spec
-    python3 generate_api_clients.py -g dart-dio \
+    python3 scripts/generate_api_clients.py                     # all generators, all specs
+    python3 scripts/generate_api_clients.py -g typescript-axios # specific generator
+    python3 scripts/generate_api_clients.py -g dart-dio -s gsm  # specific generator + spec
+    python3 scripts/generate_api_clients.py -g dart-dio \
         --output-dir ../generated \
-        --extra-spec ../backend/json/activity_openapi.json
+        --spec-dir ../api-specs \
+        --spec-dir ../backend/json
 """
 
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -91,12 +94,12 @@ def main():
         help="Write clients to DIR/{language}/{domain}/ instead of generated/ inside the scaffold root"
     )
     parser.add_argument(
-        "--extra-spec",
+        "--spec-dir",
         action="append",
         type=Path,
         default=None,
-        metavar="SPEC",
-        help="Additional OpenAPI spec to generate from (repeatable); appended to the api-specs glob"
+        metavar="DIR",
+        help="Read OpenAPI specs from DIR (repeatable; replaces the default parent-project api-specs lookup)"
     )
     args = parser.parse_args()
 
@@ -104,13 +107,10 @@ def main():
     scaffold_root = script_dir.parent  # frontend/ submodule root
     project_root = scaffold_root.parent  # parent project root
 
-    spec_dir = project_root / "api-specs"
-    if not spec_dir.is_dir():
-        # Layouts that nest the scaffold deeper (e.g. <root>/frontend/scaffold
-        # with <root>/api-specs) keep the specs one level further up.
-        fallback = project_root.parent / "api-specs"
-        if fallback.is_dir():
-            spec_dir = fallback
+    if args.spec_dir:
+        spec_dirs = args.spec_dir
+    else:
+        spec_dirs = [project_root / "api-specs"]
     output_base = args.output_dir if args.output_dir is not None else scaffold_root / "generated"
 
     openapi_gen = find_openapi_generator()
@@ -119,31 +119,49 @@ def main():
         print("Install with: pnpm install -g @openapitools/openapi-generator-cli", file=sys.stderr)
         sys.exit(1)
 
-    if not spec_dir.is_dir():
-        print(f"ERROR: Spec directory not found at {spec_dir}", file=sys.stderr)
-        print("Create api-specs/ in the parent project with *_openapi.json files.", file=sys.stderr)
-        sys.exit(1)
+    for directory in spec_dirs:
+        if not directory.is_dir():
+            if args.spec_dir:
+                print(f"ERROR: --spec-dir not found: {directory}", file=sys.stderr)
+            else:
+                print(f"ERROR: Spec directory not found at {directory}", file=sys.stderr)
+                print("Create api-specs/ in the parent project or pass --spec-dir DIR.", file=sys.stderr)
+            sys.exit(1)
 
     generators_to_run = [args.generator] if args.generator else list(GENERATORS.keys())
 
     print(f"Using openapi-generator-cli: {openapi_gen}")
-    print(f"Spec directory: {spec_dir}")
+    for directory in spec_dirs:
+        print(f"Spec directory: {directory}")
     print(f"Output directory: {output_base}")
     print()
 
-    spec_files = sorted(spec_dir.glob("*_openapi.json"))
+    spec_files = []
+    seen_paths = set()
+    for directory in spec_dirs:
+        for path in sorted(directory.glob("*_openapi.json")):
+            resolved = path.resolve()
+            if resolved not in seen_paths:
+                seen_paths.add(resolved)
+                spec_files.append(path)
+
+    domain_sources = {}
+    for path in spec_files:
+        domain = path.stem.replace("_openapi", "")
+        if not re.fullmatch(r"[a-z][a-z0-9_]*", domain):
+            print(f"ERROR: invalid domain '{domain}' from spec filename: {path} "
+                  "(must be lowercase letters, digits and underscores, starting with a letter)",
+                  file=sys.stderr)
+            sys.exit(1)
+        if domain in domain_sources:
+            print(f"ERROR: duplicate domain '{domain}': "
+                  f"{domain_sources[domain]} and {path}", file=sys.stderr)
+            sys.exit(1)
+        domain_sources[domain] = path
+
     if args.spec:
         spec_files = [f for f in spec_files if f.stem == f"{args.spec}_openapi"]
-    if args.extra_spec:
-        seen = {p.resolve() for p in spec_files}
-        for extra in args.extra_spec:
-            if not extra.is_file():
-                print(f"ERROR: --extra-spec file not found: {extra}", file=sys.stderr)
-                sys.exit(1)
-            resolved = extra.resolve()
-            if resolved not in seen:
-                seen.add(resolved)
-                spec_files.append(extra)
+
     if not spec_files:
         print("ERROR: No *_openapi.json specs found.", file=sys.stderr)
         sys.exit(1)
