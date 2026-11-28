@@ -76,6 +76,54 @@ def find_openapi_generator():
     return None
 
 
+def collect_specs(spec_dirs, require_dart_names, explicit_dirs):
+    """Discover (domain, path) pairs for *_openapi.json specs under spec_dirs.
+
+    Directories are scanned in the order given, sorted within each; a spec
+    reached through more than one directory is yielded once. Exits with an
+    error naming the directory when one is missing, and naming the file on
+    an empty domain, on a domain that is not a valid Dart package name when
+    require_dart_names is set (the domain becomes the dart-dio pubName), and
+    when two specs resolve to the same domain.
+    """
+    for directory in spec_dirs:
+        if not directory.is_dir():
+            if explicit_dirs:
+                print(f"ERROR: --spec-dir not found: {directory}", file=sys.stderr)
+            else:
+                print(f"ERROR: Spec directory not found at {directory}", file=sys.stderr)
+                print("Create api-specs/ in the parent project or pass --spec-dir DIR.", file=sys.stderr)
+            sys.exit(1)
+
+    spec_files = []
+    seen_paths = set()
+    for directory in spec_dirs:
+        for path in sorted(directory.glob("*_openapi.json")):
+            resolved = path.resolve()
+            if resolved not in seen_paths:
+                seen_paths.add(resolved)
+                spec_files.append(path)
+
+    domain_sources = {}
+    for path in spec_files:
+        domain = path.stem.replace("_openapi", "")
+        if not domain:
+            print(f"ERROR: empty domain from spec filename: {path}", file=sys.stderr)
+            sys.exit(1)
+        if require_dart_names and not re.fullmatch(r"[a-z][a-z0-9_]*", domain):
+            print(f"ERROR: invalid domain '{domain}' from spec filename: {path} "
+                  "(dart-dio domains must be lowercase letters, digits and underscores, "
+                  "starting with a letter, because the domain becomes the package name)",
+                  file=sys.stderr)
+            sys.exit(1)
+        if domain in domain_sources:
+            print(f"ERROR: duplicate domain '{domain}': "
+                  f"{domain_sources[domain]} and {path}", file=sys.stderr)
+            sys.exit(1)
+        domain_sources[domain] = path
+    return list(domain_sources.items())
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Generate typed API clients from OpenAPI specs"
@@ -121,16 +169,13 @@ def main():
         print("Install with: pnpm install -g @openapitools/openapi-generator-cli", file=sys.stderr)
         sys.exit(1)
 
-    for directory in spec_dirs:
-        if not directory.is_dir():
-            if args.spec_dir:
-                print(f"ERROR: --spec-dir not found: {directory}", file=sys.stderr)
-            else:
-                print(f"ERROR: Spec directory not found at {directory}", file=sys.stderr)
-                print("Create api-specs/ in the parent project or pass --spec-dir DIR.", file=sys.stderr)
-            sys.exit(1)
-
     generators_to_run = [args.generator] if args.generator else list(GENERATORS.keys())
+    # The Dart package-name rule exists because the domain becomes the
+    # pubName of a dart-dio package; other generators only use the domain as
+    # a directory name, so the rule is not imposed on them.
+    require_dart_names = "dart-dio" in generators_to_run
+
+    specs = collect_specs(spec_dirs, require_dart_names, explicit_dirs=bool(args.spec_dir))
 
     print(f"Using openapi-generator-cli: {openapi_gen}")
     for directory in spec_dirs:
@@ -138,43 +183,16 @@ def main():
     print(f"Output directory: {output_base}")
     print()
 
-    spec_files = []
-    seen_paths = set()
-    for directory in spec_dirs:
-        for path in sorted(directory.glob("*_openapi.json")):
-            resolved = path.resolve()
-            if resolved not in seen_paths:
-                seen_paths.add(resolved)
-                spec_files.append(path)
-
-    # The Dart package-name rule exists because the domain becomes the
-    # pubName of a dart-dio package; other generators only use the domain as
-    # a directory name, so the rule is not imposed on them.
-    require_dart_names = "dart-dio" in generators_to_run
-
-    domain_sources = {}
-    for path in spec_files:
-        domain = path.stem.replace("_openapi", "")
-        if not domain:
-            print(f"ERROR: empty domain from spec filename: {path}", file=sys.stderr)
-            sys.exit(1)
-        if require_dart_names and not re.fullmatch(r"[a-z][a-z0-9_]*", domain):
-            print(f"ERROR: invalid domain '{domain}' from spec filename: {path} "
-                  "(dart-dio domains must be lowercase letters, digits and underscores, "
-                  "starting with a letter, because the domain becomes the package name)",
-                  file=sys.stderr)
-            sys.exit(1)
-        if domain in domain_sources:
-            print(f"ERROR: duplicate domain '{domain}': "
-                  f"{domain_sources[domain]} and {path}", file=sys.stderr)
-            sys.exit(1)
-        domain_sources[domain] = path
-
     if args.spec:
-        spec_files = [f for f in spec_files if f.stem == f"{args.spec}_openapi"]
+        specs = [(domain, path) for domain, path in specs if domain == args.spec]
 
-    if not spec_files:
-        print("ERROR: No *_openapi.json specs found.", file=sys.stderr)
+    if not specs:
+        if args.spec:
+            print(f"ERROR: No *_openapi.json spec matches -s {args.spec} "
+                  f"(expected {args.spec}_openapi.json among the discovered specs).",
+                  file=sys.stderr)
+        else:
+            print("ERROR: No *_openapi.json specs found.", file=sys.stderr)
         sys.exit(1)
 
     total_count = 0
@@ -183,8 +201,7 @@ def main():
         gen_config = GENERATORS[gen_name]
         gen_output_dir = output_base / gen_config["output_dir"]
 
-        for spec in spec_files:
-            domain = spec.stem.replace("_openapi", "")
+        for domain, spec in specs:
             output_dir = gen_output_dir / domain
 
             print(f"[{gen_name}] Generating {domain}...")
