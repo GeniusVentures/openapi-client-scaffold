@@ -39,7 +39,7 @@ Override any of these before `add_subdirectory` to point at your own files:
 | `FRONTEND_TARGET` | `flutter` | Codegen target — `flutter` or `html` |
 | `TEMPLATES_DIR` | *(unset)* | Opt-in: consumer project's own M3 identity templates |
 
-Example — your project overrides the output directory:
+Example of overriding the output directory:
 
 ```cmake
 set(GENERATED_DIR "${CMAKE_CURRENT_SOURCE_DIR}/ui/generated" CACHE STRING
@@ -52,6 +52,8 @@ add_subdirectory(path/to/frontend/scaffold scaffold)
 | Target | What it builds |
 |---|---|
 | `frontend_generate_api` | Generate typed API clients from OpenAPI specs |
+| `frontend_generate_typescript` | Generate only the TypeScript clients |
+| `frontend_generate_javascript` | Generate only the JavaScript clients |
 | `frontend_build_typescript` | Compile TypeScript client (tsc) |
 | `frontend_build_javascript` | Bundle JavaScript client (esbuild) |
 | `frontend_all` | API codegen + TypeScript build |
@@ -149,6 +151,12 @@ python3 scripts/generate_api_clients.py -g typescript-axios
 
 # Generate specific generator + spec
 python3 scripts/generate_api_clients.py -g dart-dio -s gsm
+
+# Generate into a custom output directory, reading specs from explicit spec directories
+python3 scripts/generate_api_clients.py -g dart-dio \
+    --output-dir ../generated \
+    --spec-dir ../api-specs \
+    --spec-dir ../backend/json
 ```
 
 ### Prerequisites
@@ -157,10 +165,68 @@ python3 scripts/generate_api_clients.py -g dart-dio -s gsm
 pnpm install -g @openapitools/openapi-generator-cli
 ```
 
+When `dart-dio` is among the generated targets, `dart` (from the Flutter SDK)
+must also be on PATH to finish the generated packages. The
+`frontend_build_typescript` and `frontend_build_javascript` CMake targets
+generate only their own language, so they need neither dart nor network
+access.
+
 ### Spec Location
 
-Reads OpenAPI specs from `../api-specs/*_openapi.json` in the parent project.
-Generated code is written to `generated/{language}/{domain}/` (gitignored).
+By default the script reads OpenAPI specs from `../api-specs/*_openapi.json` in
+the parent project (the project that contains the scaffold submodule). There is
+no implicit fallback beyond the parent project: layouts that nest the scaffold
+deeper (for example `<root>/frontend/scaffold` with specs at `<root>/api-specs`)
+pass `--spec-dir` explicitly.
+
+`--spec-dir DIR` is repeatable and replaces the default lookup. Every given
+directory is scanned for `*_openapi.json`, in the order given; each
+directory must exist, and the script exits with an error naming a missing
+directory. A spec file reached through two `--spec-dir` paths is generated
+once. Relative `--spec-dir` and `--output-dir` paths resolve against the
+current working directory, not against the scaffold root.
+
+Each spec filename yields a domain: the filename stem minus `_openapi`. An
+empty domain is always rejected. When `dart-dio` is among the generated
+targets, the domain must also be a valid Dart package name (lowercase letters,
+digits and underscores, starting with a letter), because it becomes that
+package's `pubName`; generators that only use the domain as a directory name
+accept any non-empty stem. The script exits with an error naming the file when
+a domain is rejected, and when two specs resolve to the same domain. The `-s`
+filter applies to the combined spec list.
+
+### Output Location
+
+Generated code is written to `generated/{language}/{domain}/` (gitignored), or
+to `{language}/{domain}/` under `--output-dir DIR` when given. Existing output
+directories for the generated domains are replaced on each run: each domain's
+output directory is removed before its generation starts, so a failed domain's
+previous output is removed by the run and not restored.
+
+For `dart-dio`, each domain is generated with `pubName={domain}_api`, so
+multiple generated packages can coexist as path dependencies without
+colliding on the default `openapi` package name.
+
+**Breaking change:** the `pubName={domain}_api` default differs from upstream
+openapi-generator behavior, which publishes every dart-dio package under the
+default package name `openapi`; consumers that imported the old default package
+name (`package:openapi/...`) must import `package:{domain}_api/...` instead.
+
+### dart-dio post-processing
+
+After generating a `dart-dio` package, the script finishes it in place:
+
+- bumps the generated SDK constraint floor to 3.9.0 (the dart-dio template
+  pins an older floor than the json_serializable output requires),
+- rewrites defaulted enum parameters to reference the enum member instead
+  of a private constructor the template never emits,
+- runs `dart pub get` and `dart run build_runner build
+  --delete-conflicting-outputs`, and
+- rewrites nullable enum defaults decoded by json_serializable to the enum
+  constant instead of the raw wire value.
+
+A domain whose post-processing fails is reported with the other failed
+domains and fails the run.
 
 ### Supported Generators
 
