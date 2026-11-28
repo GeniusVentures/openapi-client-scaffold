@@ -39,7 +39,7 @@ Override any of these before `add_subdirectory` to point at your own files:
 | `FRONTEND_TARGET` | `flutter` | Codegen target — `flutter` or `html` |
 | `TEMPLATES_DIR` | *(unset)* | Opt-in: consumer project's own M3 identity templates |
 
-Example — your project overrides the output directory:
+Example of overriding the output directory:
 
 ```cmake
 set(GENERATED_DIR "${CMAKE_CURRENT_SOURCE_DIR}/ui/generated" CACHE STRING
@@ -150,10 +150,11 @@ python3 scripts/generate_api_clients.py -g typescript-axios
 # Generate specific generator + spec
 python3 scripts/generate_api_clients.py -g dart-dio -s gsm
 
-# Generate into a custom output directory, adding specs from outside api-specs/
+# Generate into a custom output directory, reading specs from explicit spec directories
 python3 scripts/generate_api_clients.py -g dart-dio \
     --output-dir ../generated \
-    --extra-spec ../backend/json/activity_openapi.json
+    --spec-dir ../api-specs \
+    --spec-dir ../backend/json
 ```
 
 ### Prerequisites
@@ -164,23 +165,41 @@ pnpm install -g @openapitools/openapi-generator-cli
 
 ### Spec Location
 
-Reads OpenAPI specs from `../api-specs/*_openapi.json` in the parent project
-(falling back to the grandparent when the parent has no `api-specs/`, for
-layouts like `<root>/frontend/scaffold` with `<root>/api-specs`).
-Additional specs living elsewhere can be added with the repeatable
-`--extra-spec SPEC` option; they are appended after the api-specs glob (paths
-already covered by the glob are skipped). Each `--extra-spec` path must exist —
-the script exits with an error naming the missing path.
+By default the script reads OpenAPI specs from `../api-specs/*_openapi.json` in
+the parent project (the project that contains the scaffold submodule). There is
+no implicit fallback beyond the parent project: layouts that nest the scaffold
+deeper (for example `<root>/frontend/scaffold` with specs at `<root>/api-specs`)
+pass `--spec-dir` explicitly.
+
+`--spec-dir DIR` is repeatable and replaces the default lookup. Every given
+directory is scanned for `*_openapi.json`, in the order given; each
+directory must exist, and the script exits with an error naming a missing
+directory. A spec file reached through two `--spec-dir` paths is generated
+once. Relative `--spec-dir` and `--output-dir` paths resolve against the
+current working directory, not against the scaffold root.
+
+Each spec filename must yield a valid domain: the filename stem minus
+`_openapi` must be a valid Dart package name (lowercase letters, digits and
+underscores, starting with a letter). The script exits with an error naming the
+file when the domain is empty or invalid, and when two specs resolve to the
+same domain. The `-s` filter applies to the combined spec list.
 
 ### Output Location
 
 Generated code is written to `generated/{language}/{domain}/` (gitignored), or
 to `{language}/{domain}/` under `--output-dir DIR` when given. Existing output
-directories for the generated domains are replaced on each run.
+directories for the generated domains are replaced on each run: each domain's
+output directory is removed before its generation starts, so a failed domain's
+previous output is removed by the run and not restored.
 
 For `dart-dio`, each domain is generated with `pubName={domain}_api`, so
 multiple generated packages can coexist as path dependencies without
 colliding on the default `openapi` package name.
+
+**Breaking change:** the `pubName={domain}_api` default differs from upstream
+openapi-generator behavior, which publishes every dart-dio package under the
+default package name `openapi`; consumers that imported the old default package
+name (`package:openapi/...`) must import `package:{domain}_api/...` instead.
 
 ### Supported Generators
 
