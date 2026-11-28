@@ -149,6 +149,7 @@ def main():
         sys.exit(1)
 
     total_count = 0
+    failed_domains = []
     for gen_name in generators_to_run:
         gen_config = GENERATORS[gen_name]
         gen_output_dir = output_base / gen_config["output_dir"]
@@ -177,12 +178,16 @@ def main():
             result = subprocess.run(cmd, capture_output=True, text=True)
 
             if result.returncode != 0:
-                print(f"  WARNING: Generation failed for {domain}: {result.stderr.strip()}")
+                print(f"  ERROR: Generation failed for {domain}: {result.stderr.strip()}", file=sys.stderr)
+                failed_domains.append(f"{gen_name}/{domain}")
                 continue
 
             total_count += 1
             print(f"  ✓ {gen_name}/{domain}")
 
+    if failed_domains:
+        print(f"\nGenerated {total_count} client(s); failed: {', '.join(failed_domains)}", file=sys.stderr)
+        sys.exit(1)
     print(f"\nGenerated {total_count} client(s).")
 
 
