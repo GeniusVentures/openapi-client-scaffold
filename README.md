@@ -178,11 +178,14 @@ directory. A spec file reached through two `--spec-dir` paths is generated
 once. Relative `--spec-dir` and `--output-dir` paths resolve against the
 current working directory, not against the scaffold root.
 
-Each spec filename must yield a valid domain: the filename stem minus
-`_openapi` must be a valid Dart package name (lowercase letters, digits and
-underscores, starting with a letter). The script exits with an error naming the
-file when the domain is empty or invalid, and when two specs resolve to the
-same domain. The `-s` filter applies to the combined spec list.
+Each spec filename yields a domain: the filename stem minus `_openapi`. An
+empty domain is always rejected. When `dart-dio` is among the generated
+targets, the domain must also be a valid Dart package name (lowercase letters,
+digits and underscores, starting with a letter), because it becomes that
+package's `pubName`; generators that only use the domain as a directory name
+accept any non-empty stem. The script exits with an error naming the file when
+a domain is rejected, and when two specs resolve to the same domain. The `-s`
+filter applies to the combined spec list.
 
 ### Output Location
 

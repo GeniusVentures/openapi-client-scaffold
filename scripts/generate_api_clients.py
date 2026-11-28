@@ -34,12 +34,14 @@ import sys
 from pathlib import Path
 
 
-# Generator configurations — add new targets here
+# Generator configurations — add new targets here.
+# Additional properties are str.format-ed with the domain name.
 GENERATORS = {
     "dart-dio": {
         "output_dir": "dart",
         "additional_properties": [
             "serializationLibrary=json_serializable",
+            "pubName={domain}_api",
         ],
     },
     "typescript-axios": {
@@ -145,12 +147,21 @@ def main():
                 seen_paths.add(resolved)
                 spec_files.append(path)
 
+    # The Dart package-name rule exists because the domain becomes the
+    # pubName of a dart-dio package; other generators only use the domain as
+    # a directory name, so the rule is not imposed on them.
+    require_dart_names = "dart-dio" in generators_to_run
+
     domain_sources = {}
     for path in spec_files:
         domain = path.stem.replace("_openapi", "")
-        if not re.fullmatch(r"[a-z][a-z0-9_]*", domain):
+        if not domain:
+            print(f"ERROR: empty domain from spec filename: {path}", file=sys.stderr)
+            sys.exit(1)
+        if require_dart_names and not re.fullmatch(r"[a-z][a-z0-9_]*", domain):
             print(f"ERROR: invalid domain '{domain}' from spec filename: {path} "
-                  "(must be lowercase letters, digits and underscores, starting with a letter)",
+                  "(dart-dio domains must be lowercase letters, digits and underscores, "
+                  "starting with a letter, because the domain becomes the package name)",
                   file=sys.stderr)
             sys.exit(1)
         if domain in domain_sources:
@@ -189,9 +200,7 @@ def main():
                 "--skip-validate-spec",
             ]
             for prop in gen_config["additional_properties"]:
-                cmd.extend(["--additional-properties", prop])
-            if gen_name == "dart-dio":
-                cmd.extend(["--additional-properties", f"pubName={domain}_api"])
+                cmd.extend(["--additional-properties", prop.format(domain=domain)])
 
             result = subprocess.run(cmd, capture_output=True, text=True)
 
