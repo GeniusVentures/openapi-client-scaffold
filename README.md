@@ -52,6 +52,8 @@ add_subdirectory(path/to/frontend/scaffold scaffold)
 | Target | What it builds |
 |---|---|
 | `frontend_generate_api` | Generate typed API clients from OpenAPI specs |
+| `frontend_generate_typescript` | Generate only the TypeScript clients |
+| `frontend_generate_javascript` | Generate only the JavaScript clients |
 | `frontend_build_typescript` | Compile TypeScript client (tsc) |
 | `frontend_build_javascript` | Bundle JavaScript client (esbuild) |
 | `frontend_all` | API codegen + TypeScript build |
@@ -164,7 +166,10 @@ pnpm install -g @openapitools/openapi-generator-cli
 ```
 
 When `dart-dio` is among the generated targets, `dart` (from the Flutter SDK)
-must also be on PATH to finish the generated packages.
+must also be on PATH to finish the generated packages. The
+`frontend_build_typescript` and `frontend_build_javascript` CMake targets
+generate only their own language, so they need neither dart nor network
+access.
 
 ### Spec Location
 

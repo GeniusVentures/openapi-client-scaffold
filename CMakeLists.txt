@@ -4,10 +4,13 @@
 # from OpenAPI specs. Compatible with the openapi-client-scaffold submodule.
 #
 # Targets:
-#   frontend_generate_api     - Generate typed API clients from OpenAPI specs
-#   frontend_build_typescript - Build TypeScript client (tsc)
-#   frontend_build_javascript - Bundle JavaScript client (esbuild)
-#   frontend_all              - Run all frontend targets
+#   frontend_generate_api         - Generate API clients, ALL generators
+#                                  (incl. dart-dio: needs dart on PATH)
+#   frontend_generate_typescript  - Generate only the TypeScript clients
+#   frontend_generate_javascript  - Generate only the JavaScript clients
+#   frontend_build_typescript     - Build TypeScript client (generates TS only)
+#   frontend_build_javascript     - Bundle JavaScript client (generates JS only)
+#   frontend_all                  - Run all frontend targets
 
 # --------------------------------------------------------
 # Find required tools
@@ -25,6 +28,16 @@ if(PYTHON3_EXECUTABLE)
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         COMMENT "Generating typed API clients from OpenAPI specs"
     )
+    add_custom_target(frontend_generate_typescript
+        COMMAND ${PYTHON3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/generate_api_clients.py -g typescript-axios
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        COMMENT "Generating TypeScript API clients from OpenAPI specs"
+    )
+    add_custom_target(frontend_generate_javascript
+        COMMAND ${PYTHON3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/generate_api_clients.py -g javascript
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        COMMENT "Generating JavaScript API clients from OpenAPI specs"
+    )
 endif()
 
 # --------------------------------------------------------
@@ -33,7 +46,7 @@ add_custom_target(frontend_build_typescript
     COMMAND npx tsc --project ${CMAKE_CURRENT_SOURCE_DIR}/generated/typescript/gsm/tsconfig.json
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     COMMENT "Building TypeScript API client"
-    DEPENDS frontend_generate_api
+    DEPENDS frontend_generate_typescript
 )
 
 # --------------------------------------------------------
@@ -42,7 +55,7 @@ add_custom_target(frontend_build_javascript
     COMMAND npx esbuild ${CMAKE_CURRENT_SOURCE_DIR}/generated/javascript/gsm/index.js --bundle --outfile=${CMAKE_CURRENT_SOURCE_DIR}/build/gsm-api-client.js
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     COMMENT "Bundling JavaScript API client"
-    DEPENDS frontend_generate_api
+    DEPENDS frontend_generate_javascript
 )
 
 # --------------------------------------------------------
