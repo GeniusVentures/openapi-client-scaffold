@@ -13,7 +13,8 @@ Generates into generated/{language}/{domain}/ (gitignored, never committed),
 or into {language}/{domain}/ under --output-dir DIR when given. Existing output
 directories for the generated domains are replaced on each run.
 dart-dio packages are generated with pubName={domain}_api so multiple domains
-can coexist as path dependencies.
+can coexist as path dependencies, and are finished in place (SDK floor, enum
+fixes, build_runner) so they compile without manual patches.
 
 Usage:
     python3 scripts/generate_api_clients.py                     # all generators, all specs
@@ -124,6 +125,61 @@ def collect_specs(spec_dirs, require_dart_names, explicit_dirs):
     return list(domain_sources.items())
 
 
+# openapi-generator's dart-dio template pins an SDK floor older than what
+# the json_serializable output requires; bump it to that floor.
+SDK_CONSTRAINT = re.compile(r"sdk: '>=3\.[0-8]\.[0-9]* <4\.0\.0'")
+SDK_CONSTRAINT_FIX = "sdk: '>=3.9.0 <4.0.0'"
+# The dart-dio template calls a private enum constructor it never emits;
+# the enum member itself is the constant.
+ENUM_CONSTRUCTOR = re.compile(r"const ([A-Za-z0-9_]*)\._\('([A-Za-z0-9_]*)'\)")
+# json_serializable falls back to the raw wire value for nullable enum
+# defaults; the decode map identifies the enum constant.
+ENUM_DEFAULT = re.compile(
+    r"(\$enumDecodeNullable\(\s*_\$(\w+)EnumMap,\s*v,?\s*\))\s*\?\?\s*'(\w+)'"
+)
+
+
+def postprocess_dart_package(output_dir):
+    """Finish a freshly generated dart-dio package in place so it compiles.
+
+    Fixes the two generator defects above, builds the serialized models with
+    build_runner, then fixes the json_serializable defect in the .g.dart
+    files that build run wrote. Returns True on success; on failure prints
+    the failing command's stderr and returns False.
+    """
+    pubspec = output_dir / "pubspec.yaml"
+    pubspec.write_text("".join(
+        SDK_CONSTRAINT.sub(SDK_CONSTRAINT_FIX, line, count=1)
+        for line in pubspec.read_text().splitlines(keepends=True)
+    ))
+
+    model_dir = output_dir / "lib" / "src" / "model"
+
+    def rewrite(pattern, replacement):
+        for dart_file in model_dir.glob("*.dart"):
+            source = dart_file.read_text()
+            fixed = pattern.sub(replacement, source)
+            if fixed != source:
+                dart_file.write_text(fixed)
+
+    rewrite(ENUM_CONSTRUCTOR, r"\1.\2")
+
+    for command in (
+        ["dart", "pub", "get"],
+        ["dart", "run", "build_runner", "build", "--delete-conflicting-outputs"],
+    ):
+        result = subprocess.run(command, cwd=output_dir, capture_output=True, text=True)
+        if result.returncode != 0:
+            print(f"ERROR: {' '.join(command)} failed:\n{result.stderr.strip()}",
+                  file=sys.stderr)
+            return False
+
+    # The *.dart glob now also matches the .g.dart files build_runner wrote,
+    # which is where this defect lives.
+    rewrite(ENUM_DEFAULT, r"\1 ?? \2.\3")
+    return True
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Generate typed API clients from OpenAPI specs"
@@ -174,6 +230,10 @@ def main():
     # pubName of a dart-dio package; other generators only use the domain as
     # a directory name, so the rule is not imposed on them.
     require_dart_names = "dart-dio" in generators_to_run
+    if require_dart_names and shutil.which("dart") is None:
+        print("ERROR: dart not found on PATH; it is required to finish dart-dio packages.",
+              file=sys.stderr)
+        sys.exit(1)
 
     specs = collect_specs(spec_dirs, require_dart_names, explicit_dirs=bool(args.spec_dir))
 
@@ -223,6 +283,10 @@ def main():
 
             if result.returncode != 0:
                 print(f"  ERROR: Generation failed for {domain}: {result.stderr.strip()}", file=sys.stderr)
+                failed_domains.append(f"{gen_name}/{domain}")
+                continue
+
+            if gen_name == "dart-dio" and not postprocess_dart_package(output_dir):
                 failed_domains.append(f"{gen_name}/{domain}")
                 continue
 

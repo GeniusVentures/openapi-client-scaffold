@@ -163,6 +163,9 @@ python3 scripts/generate_api_clients.py -g dart-dio \
 pnpm install -g @openapitools/openapi-generator-cli
 ```
 
+When `dart-dio` is among the generated targets, `dart` (from the Flutter SDK)
+must also be on PATH to finish the generated packages.
+
 ### Spec Location
 
 By default the script reads OpenAPI specs from `../api-specs/*_openapi.json` in
@@ -203,6 +206,22 @@ colliding on the default `openapi` package name.
 openapi-generator behavior, which publishes every dart-dio package under the
 default package name `openapi`; consumers that imported the old default package
 name (`package:openapi/...`) must import `package:{domain}_api/...` instead.
+
+### dart-dio post-processing
+
+After generating a `dart-dio` package, the script finishes it in place:
+
+- bumps the generated SDK constraint floor to 3.9.0 (the dart-dio template
+  pins an older floor than the json_serializable output requires),
+- rewrites defaulted enum parameters to reference the enum member instead
+  of a private constructor the template never emits,
+- runs `dart pub get` and `dart run build_runner build
+  --delete-conflicting-outputs`, and
+- rewrites nullable enum defaults decoded by json_serializable to the enum
+  constant instead of the raw wire value.
+
+A domain whose post-processing fails is reported with the other failed
+domains and fails the run.
 
 ### Supported Generators
 
