@@ -5,13 +5,22 @@ generate_api_clients.py
 Generates typed API clients from OpenAPI specs using openapi-generator-cli.
 Supports multiple generator targets: dart-dio, typescript-axios, javascript, etc.
 
-Reads specs from ../api-specs/*_openapi.json (parent project).
-Generates into generated/{language}/{domain}/ (gitignored, never committed).
+Reads specs from ../api-specs/*_openapi.json (parent project; falls back to the
+grandparent when the parent has no api-specs/ directory). Additional specs
+can be added with the repeatable --extra-spec SPEC option.
+Generates into generated/{language}/{domain}/ (gitignored, never committed),
+or into {language}/{domain}/ under --output-dir DIR when given. Existing output
+directories for the generated domains are replaced on each run.
+dart-dio packages are generated with pubName={domain}_api so multiple domains
+can coexist as path dependencies.
 
 Usage:
     python3 generate_api_clients.py                     # all generators, all specs
     python3 generate_api_clients.py -g typescript-axios # specific generator
     python3 generate_api_clients.py -g dart-dio -s gsm  # specific generator + spec
+    python3 generate_api_clients.py -g dart-dio \
+        --output-dir ../generated \
+        --extra-spec ../backend/json/activity_openapi.json
 """
 
 import argparse
@@ -75,6 +84,20 @@ def main():
         "-s", "--spec",
         help="Specific spec to generate (without _openapi.json suffix, e.g. 'gsm')"
     )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=None,
+        help="Write clients to DIR/{language}/{domain}/ instead of generated/ inside the scaffold root"
+    )
+    parser.add_argument(
+        "--extra-spec",
+        action="append",
+        type=Path,
+        default=None,
+        metavar="SPEC",
+        help="Additional OpenAPI spec to generate from (repeatable); appended to the api-specs glob"
+    )
     args = parser.parse_args()
 
     script_dir = Path(__file__).resolve().parent
@@ -82,7 +105,13 @@ def main():
     project_root = scaffold_root.parent  # parent project root
 
     spec_dir = project_root / "api-specs"
-    output_base = scaffold_root / "generated"
+    if not spec_dir.is_dir():
+        # Layouts that nest the scaffold deeper (e.g. <root>/frontend/scaffold
+        # with <root>/api-specs) keep the specs one level further up.
+        fallback = project_root.parent / "api-specs"
+        if fallback.is_dir():
+            spec_dir = fallback
+    output_base = args.output_dir if args.output_dir is not None else scaffold_root / "generated"
 
     openapi_gen = find_openapi_generator()
     if openapi_gen is None:
@@ -105,6 +134,16 @@ def main():
     spec_files = sorted(spec_dir.glob("*_openapi.json"))
     if args.spec:
         spec_files = [f for f in spec_files if f.stem == f"{args.spec}_openapi"]
+    if args.extra_spec:
+        seen = {p.resolve() for p in spec_files}
+        for extra in args.extra_spec:
+            if not extra.is_file():
+                print(f"ERROR: --extra-spec file not found: {extra}", file=sys.stderr)
+                sys.exit(1)
+            resolved = extra.resolve()
+            if resolved not in seen:
+                seen.add(resolved)
+                spec_files.append(extra)
     if not spec_files:
         print("ERROR: No *_openapi.json specs found.", file=sys.stderr)
         sys.exit(1)
@@ -132,6 +171,8 @@ def main():
             ]
             for prop in gen_config["additional_properties"]:
                 cmd.extend(["--additional-properties", prop])
+            if gen_name == "dart-dio":
+                cmd.extend(["--additional-properties", f"pubName={domain}_api"])
 
             result = subprocess.run(cmd, capture_output=True, text=True)
 

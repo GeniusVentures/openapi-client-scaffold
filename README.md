@@ -149,6 +149,11 @@ python3 scripts/generate_api_clients.py -g typescript-axios
 
 # Generate specific generator + spec
 python3 scripts/generate_api_clients.py -g dart-dio -s gsm
+
+# Generate into a custom output directory, adding specs from outside api-specs/
+python3 scripts/generate_api_clients.py -g dart-dio \
+    --output-dir ../generated \
+    --extra-spec ../backend/json/activity_openapi.json
 ```
 
 ### Prerequisites
@@ -159,8 +164,23 @@ pnpm install -g @openapitools/openapi-generator-cli
 
 ### Spec Location
 
-Reads OpenAPI specs from `../api-specs/*_openapi.json` in the parent project.
-Generated code is written to `generated/{language}/{domain}/` (gitignored).
+Reads OpenAPI specs from `../api-specs/*_openapi.json` in the parent project
+(falling back to the grandparent when the parent has no `api-specs/`, for
+layouts like `<root>/frontend/scaffold` with `<root>/api-specs`).
+Additional specs living elsewhere can be added with the repeatable
+`--extra-spec SPEC` option; they are appended after the api-specs glob (paths
+already covered by the glob are skipped). Each `--extra-spec` path must exist —
+the script exits with an error naming the missing path.
+
+### Output Location
+
+Generated code is written to `generated/{language}/{domain}/` (gitignored), or
+to `{language}/{domain}/` under `--output-dir DIR` when given. Existing output
+directories for the generated domains are replaced on each run.
+
+For `dart-dio`, each domain is generated with `pubName={domain}_api`, so
+multiple generated packages can coexist as path dependencies without
+colliding on the default `openapi` package name.
 
 ### Supported Generators
 
