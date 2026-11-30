@@ -9,7 +9,7 @@ either (or both) capabilities.
 
 | Capability | CMake Target | Output |
 |---|---|---|
-| API client codegen (Dart, TS, JS) | `frontend_generate_api` | `generated/{lang}/{domain}/` |
+| API client codegen (Dart, TS, JS, Python) | `frontend_generate_api` | `generated/{lang}/{domain}/` |
 | Standalone template rendering | `scaffold_generate_templates` | `{GENERATED_DIR}/scaffold/` |
 | Flutter M3 component widgets | `generate_all_components` | `{GENERATED_DIR}/widgets/` (18 .dart files) |
 | HTML M3 component fragments | `generate_all_components_html` | `{GENERATED_DIR}/html/` + `styles/` |
@@ -187,13 +187,15 @@ once. Relative `--spec-dir` and `--output-dir` paths resolve against the
 current working directory, not against the scaffold root.
 
 Each spec filename yields a domain: the filename stem minus `_openapi`. An
-empty domain is always rejected. When `dart-dio` is among the generated
-targets, the domain must also be a valid Dart package name (lowercase letters,
-digits and underscores, starting with a letter), because it becomes that
-package's `pubName`; generators that only use the domain as a directory name
-accept any non-empty stem. The script exits with an error naming the file when
-a domain is rejected, and when two specs resolve to the same domain. The `-s`
-filter applies to the combined spec list.
+empty domain and a dot-only domain (`.` or `..`, which would escape the
+output directory) are always rejected. When `dart-dio` or `python` is among
+the generated targets, the domain must also be a valid package name
+(lowercase letters, digits and underscores, starting with a letter), because
+it becomes that package's `pubName` or `packageName`; generators that only
+use the domain as a directory name accept any non-empty stem. The script
+exits with an error naming the file when a domain is rejected, and when two
+specs resolve to the same domain. The `-s` filter applies to the combined
+spec list.
 
 ### Output Location
 
@@ -235,6 +237,7 @@ domains and fails the run.
 | `dart-dio` | `generated/dart/{domain}/` | Dart (Dio HTTP client) |
 | `typescript-axios` | `generated/typescript/{domain}/` | TypeScript (Axios) |
 | `javascript` | `generated/javascript/{domain}/` | JavaScript (fetch/promises) |
+| `python` | `generated/python/{domain}/` | Python (urllib3, pydantic v2) |
 
 Add new generators in `scripts/generate_api_clients.py` → `GENERATORS` dict.
 
@@ -259,6 +262,7 @@ your-project/
     ├── generated/                     ← gitignored output
     │   ├── typescript/{domain}/
     │   ├── dart/{domain}/
-    │   └── javascript/{domain}/
+    │   ├── javascript/{domain}/
+    │   └── python/{domain}/
     └── openapitools.json
 ```

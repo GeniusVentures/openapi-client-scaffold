@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """
-Tests for generate_api_clients.py — spec discovery and domain validation.
+Tests for generate_api_clients.py — spec discovery, domain validation, and
+the generator target table.
 
 Exercises collect_specs() directly over temporary directories: discovery
 order, path dedup across repeated and aliased spec directories, and the
-rejection rules for missing directories, empty domains, Dart package names
-and duplicate domains. Runnable with plain python3 (prints OK/FAIL per test
-and exits nonzero on failure) and with pytest.
+rejection rules for missing directories, empty domains, dot-only domains,
+package names and duplicate domains. Also pins the python generator entry
+so existing targets cannot drift silently. Runnable with plain python3
+(prints OK/FAIL per test and exits nonzero on failure) and with pytest.
 """
 from __future__ import annotations
 
@@ -43,14 +45,14 @@ class TestCollectSpecs(unittest.TestCase):
         path.write_text(content)
         return path
 
-    def collect(self, spec_dirs, require_dart_names=False):
-        return GAC.collect_specs(spec_dirs, require_dart_names, explicit_dirs=True)
+    def collect(self, spec_dirs, require_package_names=False):
+        return GAC.collect_specs(spec_dirs, require_package_names, explicit_dirs=True)
 
-    def expect_error(self, spec_dirs, require_dart_names=False):
+    def expect_error(self, spec_dirs, require_package_names=False):
         stderr = io.StringIO()
         with contextlib.redirect_stderr(stderr):
             with self.assertRaises(SystemExit) as raised:
-                self.collect(spec_dirs, require_dart_names)
+                self.collect(spec_dirs, require_package_names)
         self.assertEqual(raised.exception.code, 1)
         return stderr.getvalue()
 
@@ -85,19 +87,25 @@ class TestCollectSpecs(unittest.TestCase):
 
     def test_empty_domain_is_always_rejected(self):
         self.write_spec(self.root, "_openapi.json")
-        message = self.expect_error([self.root], require_dart_names=False)
+        message = self.expect_error([self.root], require_package_names=False)
         self.assertIn("_openapi.json", message)
 
-    def test_dart_name_rule_applies_only_when_dart_runs(self):
+    def test_dot_only_domain_is_always_rejected(self):
+        self.write_spec(self.root, ".._openapi.json")
+        message = self.expect_error([self.root], require_package_names=False)
+        self.assertIn(".._openapi.json", message)
+        self.assertIn("invalid domain '..'", message)
+
+    def test_package_name_rule_applies_only_when_package_generators_run(self):
         self.write_spec(self.root, "user-profile_openapi.json")
-        message = self.expect_error([self.root], require_dart_names=True)
+        message = self.expect_error([self.root], require_package_names=True)
         self.assertIn("user-profile", message)
         self.assertEqual(len(self.collect([self.root])), 1)
 
-    def test_valid_dart_domain_passes_the_name_rule(self):
+    def test_valid_package_domain_passes_the_name_rule(self):
         path = self.write_spec(self.root, "user_profile_openapi.json")
         self.assertEqual(
-            self.collect([self.root], require_dart_names=True),
+            self.collect([self.root], require_package_names=True),
             [("user_profile", path)],
         )
 
@@ -108,6 +116,14 @@ class TestCollectSpecs(unittest.TestCase):
         self.assertIn("duplicate domain 'alpha'", message)
         self.assertIn("one", message)
         self.assertIn("two", message)
+
+
+class TestGenerators(unittest.TestCase):
+    def test_python_generator_entry_is_pinned(self):
+        self.assertEqual(GAC.GENERATORS["python"], {
+            "output_dir": "python",
+            "additional_properties": ["packageName={domain}_api"],
+        })
 
 
 if __name__ == "__main__":

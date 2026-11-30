@@ -59,7 +59,18 @@ GENERATORS = {
             "emitModelMethods=true",
         ],
     },
+    "python": {
+        "output_dir": "python",
+        "additional_properties": [
+            "packageName={domain}_api",
+        ],
+    },
 }
+
+# Generators that turn the domain into a package name (dart-dio pubName,
+# python packageName); runs including one of them enforce identifier-safe
+# domains.
+PACKAGE_NAME_GENERATORS = {"dart-dio", "python"}
 
 
 def find_openapi_generator():
@@ -77,15 +88,16 @@ def find_openapi_generator():
     return None
 
 
-def collect_specs(spec_dirs, require_dart_names, explicit_dirs):
+def collect_specs(spec_dirs, require_package_names, explicit_dirs):
     """Discover (domain, path) pairs for *_openapi.json specs under spec_dirs.
 
     Directories are scanned in the order given, sorted within each; a spec
     reached through more than one directory is yielded once. Exits with an
     error naming the directory when one is missing, and naming the file on
-    an empty domain, on a domain that is not a valid Dart package name when
-    require_dart_names is set (the domain becomes the dart-dio pubName), and
-    when two specs resolve to the same domain.
+    an empty domain, on a dot-only domain ("." or "..", which would escape
+    the output directory), on a domain that is not a valid package name when
+    require_package_names is set (the domain becomes the dart-dio pubName or
+    the python packageName), and when two specs resolve to the same domain.
     """
     for directory in spec_dirs:
         if not directory.is_dir():
@@ -111,10 +123,16 @@ def collect_specs(spec_dirs, require_dart_names, explicit_dirs):
         if not domain:
             print(f"ERROR: empty domain from spec filename: {path}", file=sys.stderr)
             sys.exit(1)
-        if require_dart_names and not re.fullmatch(r"[a-z][a-z0-9_]*", domain):
+        if domain in (".", ".."):
             print(f"ERROR: invalid domain '{domain}' from spec filename: {path} "
-                  "(dart-dio domains must be lowercase letters, digits and underscores, "
-                  "starting with a letter, because the domain becomes the package name)",
+                  "(dot-only domains would escape the output directory)",
+                  file=sys.stderr)
+            sys.exit(1)
+        if require_package_names and not re.fullmatch(r"[a-z][a-z0-9_]*", domain):
+            print(f"ERROR: invalid domain '{domain}' from spec filename: {path} "
+                  "(dart-dio and python turn the domain into a package name "
+                  "(pubName/packageName), so it must be lowercase letters, digits "
+                  "and underscores, starting with a letter)",
                   file=sys.stderr)
             sys.exit(1)
         if domain in domain_sources:
@@ -226,16 +244,16 @@ def main():
         sys.exit(1)
 
     generators_to_run = [args.generator] if args.generator else list(GENERATORS.keys())
-    # The Dart package-name rule exists because the domain becomes the
-    # pubName of a dart-dio package; other generators only use the domain as
-    # a directory name, so the rule is not imposed on them.
-    require_dart_names = "dart-dio" in generators_to_run
-    if require_dart_names and shutil.which("dart") is None:
+    # dart-dio and python turn the domain into a package name (pubName /
+    # packageName); other generators only use the domain as a directory
+    # name, so the identifier rule is imposed only when one of them runs.
+    require_package_names = bool(PACKAGE_NAME_GENERATORS.intersection(generators_to_run))
+    if "dart-dio" in generators_to_run and shutil.which("dart") is None:
         print("ERROR: dart not found on PATH; it is required to finish dart-dio packages.",
               file=sys.stderr)
         sys.exit(1)
 
-    specs = collect_specs(spec_dirs, require_dart_names, explicit_dirs=bool(args.spec_dir))
+    specs = collect_specs(spec_dirs, require_package_names, explicit_dirs=bool(args.spec_dir))
 
     print(f"Using openapi-generator-cli: {openapi_gen}")
     for directory in spec_dirs:
