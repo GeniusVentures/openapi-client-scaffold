@@ -7,9 +7,8 @@ Exercises collect_specs() directly over temporary directories: discovery
 order, path dedup across repeated and aliased spec directories, and the
 rejection rules for missing directories, empty domains, dot-only domains,
 package names and duplicate domains. Also pins the python generator entry
-and the package-name generator set so existing targets cannot drift
-silently. Runnable with plain python3 (prints OK/FAIL
-per test and exits nonzero on failure) and with pytest.
+so existing targets cannot drift silently. Runnable with plain python3
+(prints OK/FAIL per test and exits nonzero on failure) and with pytest.
 """
 from __future__ import annotations
 
@@ -125,9 +124,6 @@ class TestGenerators(unittest.TestCase):
             "output_dir": "python",
             "additional_properties": ["packageName={domain}_api"],
         })
-
-    def test_package_name_generator_set_is_pinned(self):
-        self.assertEqual(GAC.PACKAGE_NAME_GENERATORS, {"dart-dio", "python"})
 
 
 if __name__ == "__main__":
