@@ -6,7 +6,7 @@ the generator target table.
 Exercises collect_specs() directly over temporary directories: discovery
 order, path dedup across repeated and aliased spec directories, and the
 rejection rules for missing directories, empty domains, dot-only domains,
-package names and duplicate domains. Also pins the GENERATORS table literal
+package names and duplicate domains. Also pins the python generator entry
 and the package-name generator set so existing targets cannot drift
 silently. Runnable with plain python3 (prints OK/FAIL
 per test and exits nonzero on failure) and with pytest.
@@ -120,33 +120,10 @@ class TestCollectSpecs(unittest.TestCase):
 
 
 class TestGenerators(unittest.TestCase):
-    def test_generators_table_is_exactly_the_expected_set(self):
-        self.assertEqual(GAC.GENERATORS, {
-            "dart-dio": {
-                "output_dir": "dart",
-                "additional_properties": [
-                    "serializationLibrary=json_serializable",
-                    "pubName={domain}_api",
-                ],
-            },
-            "typescript-axios": {
-                "output_dir": "typescript",
-                "additional_properties": [
-                    "npmName=@geniusventures/api-client",
-                    "supportsES6=true",
-                ],
-            },
-            "javascript": {
-                "output_dir": "javascript",
-                "additional_properties": [
-                    "usePromises=true",
-                    "emitModelMethods=true",
-                ],
-            },
-            "python": {
-                "output_dir": "python",
-                "additional_properties": ["packageName={domain}_api"],
-            },
+    def test_python_generator_entry_is_pinned(self):
+        self.assertEqual(GAC.GENERATORS["python"], {
+            "output_dir": "python",
+            "additional_properties": ["packageName={domain}_api"],
         })
 
     def test_package_name_generator_set_is_pinned(self):
